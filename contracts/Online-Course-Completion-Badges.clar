@@ -10,6 +10,9 @@
 (define-constant err-invalid-instructor (err u106))
 (define-constant err-not-enrolled (err u107))
 (define-constant err-invalid-badge-type (err u108))
+(define-constant err-invalid-rating (err u109))
+(define-constant err-not-completed (err u110))
+(define-constant err-already-rated (err u111))
 
 (define-data-var next-course-id uint u1)
 (define-data-var next-badge-id uint u1)
@@ -71,6 +74,26 @@
     { completion-count: uint }
 )
 
+(define-map course-ratings
+    {
+        course-id: uint,
+        student: principal,
+    }
+    {
+        rating: uint,
+        rated-at: uint,
+    }
+)
+
+(define-map course-rating-stats
+    { course-id: uint }
+    {
+        total-ratings: uint,
+        total-score: uint,
+        average-rating: uint,
+    }
+)
+
 (define-public (create-course
         (title (string-ascii 100))
         (description (string-ascii 500))
@@ -110,6 +133,11 @@
         )
 
         (map-set course-completions { course-id: course-id } { completion-count: u0 })
+        (map-set course-rating-stats { course-id: course-id } {
+            total-ratings: u0,
+            total-score: u0,
+            average-rating: u0,
+        })
 
         (var-set next-course-id (+ course-id u1))
         (ok course-id)
@@ -272,6 +300,56 @@
     )
 )
 
+(define-public (rate-course
+        (course-id uint)
+        (rating uint)
+    )
+    (let (
+            (enrollment (unwrap!
+                (map-get? course-enrollments {
+                    course-id: course-id,
+                    student: tx-sender,
+                })
+                err-not-enrolled
+            ))
+            (current-block stacks-block-height)
+            (rating-stats (unwrap! (map-get? course-rating-stats { course-id: course-id })
+                err-not-found
+            ))
+        )
+        (asserts! (get completed enrollment) err-not-completed)
+        (asserts! (and (>= rating u1) (<= rating u5)) err-invalid-rating)
+        (asserts!
+            (is-none (map-get? course-ratings {
+                course-id: course-id,
+                student: tx-sender,
+            }))
+            err-already-rated
+        )
+
+        (map-set course-ratings {
+            course-id: course-id,
+            student: tx-sender,
+        } {
+            rating: rating,
+            rated-at: current-block,
+        })
+
+        (let (
+                (new-total-ratings (+ (get total-ratings rating-stats) u1))
+                (new-total-score (+ (get total-score rating-stats) rating))
+            )
+            (map-set course-rating-stats { course-id: course-id } {
+                total-ratings: new-total-ratings,
+                total-score: new-total-score,
+                average-rating: (/ (* new-total-score u100) new-total-ratings),
+            })
+        )
+
+        (ok true)
+    )
+)
+
 (define-read-only (get-course (course-id uint))
     (map-get? courses { course-id: course-id })
 )
@@ -362,4 +440,28 @@
         enrollment (get completed enrollment)
         false
     )
+)
+
+(define-read-only (get-course-rating
+        (course-id uint)
+        (student principal)
+    )
+    (map-get? course-ratings {
+        course-id: course-id,
+        student: student,
+    })
+)
+
+(define-read-only (get-course-rating-stats (course-id uint))
+    (map-get? course-rating-stats { course-id: course-id })
+)
+
+(define-read-only (has-rated-course
+        (course-id uint)
+        (student principal)
+    )
+    (is-some (map-get? course-ratings {
+        course-id: course-id,
+        student: student,
+    }))
 )

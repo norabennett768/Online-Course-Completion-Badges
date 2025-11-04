@@ -9,6 +9,10 @@ requirements = []
 path = 'contracts/course-badges.clar'
 clarity_version = 3
 epoch = 3.1
+[contracts.course-registry]
+path = 'contracts/course-registry.clar'
+clarity_version = 3
+epoch = 3.1
 [repl.analysis]
 passes = ['check_checker']
 
